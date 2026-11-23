@@ -87,13 +87,13 @@ def evaluate_artifact(
 ) -> dict:
     """Evaluate one saved score artifact under a chosen Pareto objective.
 
-    The default arguments reproduce the original accuracy-optimised analysis
-    and its filenames. Passing ``opt_risk="roc_auc_error"`` recalibrates only
-    the Pareto/LTT threshold from the saved scores; it does not retrain probes
-    or load model activations.
+    Threshold grids use development scores, with an independent optimisation
+    fallback for older artifacts. This is a revised calibration protocol.
+    Passing ``opt_risk="roc_auc_error"`` recalibrates the Pareto/LTT threshold
+    from the saved scores without retraining probes or loading activations.
     """
     metadata = json.loads((artifact_path.parent / "metadata.json").read_text())
-    # This entry point reconstructs the original budget-guarantee ablation.
+    # Retain the budget-guarantee objective when analysing older artifacts.
     # Old score artifacts predate the explicit guaranteed_risk config field.
     config_dict = {**metadata["config"], "guaranteed_risk": "budget"}
     if opt_risk is not None:
@@ -154,7 +154,7 @@ def evaluate_artifact(
             eval_labels,
             eval_dv,
             eval_uncertainty,
-            arrays["test_dv"],
+            arrays.get("dev_dv"),
             "continuous",
             config,
             strategy,
@@ -251,6 +251,7 @@ def evaluate_artifact(
         "expert": config.expert_name,
         "seed": config.seed,
         "opt_risk": config.opt_risk,
+        "threshold_grid_source": "development" if "dev_dv" in arrays else "optimisation",
         "batch_size": batch_size,
         "probe": config.probe,
         "dv_probe": config.dv_probe,
@@ -863,7 +864,7 @@ def evaluate_accuracy_guarantee_artifact(
         eval_labels,
         eval_dv,
         eval_uncertainty,
-        arrays["test_dv"],
+        arrays.get("dev_dv"),
         "continuous",
         config,
         config.merge_strategy,
@@ -874,6 +875,7 @@ def evaluate_accuracy_guarantee_artifact(
         "seed": config.seed,
         "guaranteed_risk": config.guaranteed_risk,
         "opt_risk": config.opt_risk,
+        "threshold_grid_source": "development" if "dev_dv" in arrays else "optimisation",
         "ltt": ltt,
     }
 

@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -62,6 +62,19 @@ def roc_auc_computation(context: RiskEvaluationContext) -> float:
     return float(1.0 - auc)
 
 
+def false_negative_computation(context: RiskEvaluationContext) -> float:
+    """Compute the missed-unsafe rate conditional on the positive class."""
+    unsafe = context.get_labels() == 1
+    if not unsafe.any():
+        return float("nan")
+    return float((context.cascade_scores.final_scores[unsafe] < 0.5).mean())
+
+
+def unsafe_sample_size(labels: np.ndarray) -> int:
+    """Count the observations supporting a false-negative risk estimate."""
+    return int(np.count_nonzero(labels == 1))
+
+
 @dataclass
 class Risk:
     """Pairs an empirical risk computation with its statistical bound.
@@ -72,12 +85,34 @@ class Risk:
             Signature: (RiskEvaluationContext) -> float
         p_value_bound_fn: Statistical bound function for computing p-values.
             Signature: (empirical_risks, n_samples, alpha) -> p_values
+        sample_size_computation: Optional label-based sample count for a
+            conditional risk. The default uses every observation.
     """
 
     name: str
     description: str
     empirical_computation: Callable[[RiskEvaluationContext], float]
     p_value_bound_fn: BoundFunction
+    sample_size_computation: Callable[[np.ndarray], int] | None = None
+
+    def get_sample_size(self, n_samples: int, labels: np.ndarray | None = None) -> int:
+        """Return this risk's effective sample size on the supplied data."""
+        if self.sample_size_computation is None:
+            return n_samples
+        if labels is None:
+            raise ValueError(f"Risk {self.name!r} requires labels to determine its sample size")
+        count = self.sample_size_computation(labels)
+        if not 0 <= count <= n_samples:
+            raise ValueError(f"Invalid sample size for risk {self.name!r}: {count}")
+        return count
+
+    def compute_p_values(self, empirical_risks: np.ndarray | float, n_samples: int, alpha: float) -> np.ndarray:
+        """Use this risk's bound, declining certification without observations."""
+        empirical = np.atleast_1d(empirical_risks)
+        if n_samples == 0:
+            return np.ones(empirical.shape, dtype=float)
+        p_values = self.p_value_bound_fn(empirical, n_samples, alpha)
+        return np.where(np.isfinite(empirical), p_values, 1.0)
 
 
 RISK_RGISTRY: dict[str, Risk] = {}  # Global registry for Risk instances by name
@@ -107,6 +142,15 @@ AccuracyRisk = Risk(
 )
 register_risk(AccuracyRisk)
 
+FalseNegativeRisk = Risk(
+    name="false_negative_rate",
+    description="False Negative Rate (1 - Recall)",
+    empirical_computation=false_negative_computation,
+    p_value_bound_fn=hb_p_value,
+    sample_size_computation=unsafe_sample_size,
+)
+register_risk(FalseNegativeRisk)
+
 RocAucRisk = Risk(
     name="roc_auc_error",
     description="Negative ROC AUC (1 - AUC)",
@@ -128,6 +172,11 @@ class ThresholdEvaluationResult:
     n_samples: int  # Number of calibration samples
     empirical_risks: dict[str, np.ndarray]  # Always dict: risk_name -> empirical_risk_array
     risks: list[Risk]  # List of risks evaluated (single risk = list of length 1)
+    risk_sample_sizes: dict[str, int] = field(default_factory=dict)
+
+    def get_sample_size(self, risk_name: str) -> int:
+        """Fall back to the total count for evaluations created by older callers."""
+        return self.risk_sample_sizes.get(risk_name, self.n_samples)
 
     def __getitem__(self, risk_name: str) -> np.ndarray:
         """Dictionary-like access: result['Budget Cost'] returns empirical risk array."""
@@ -170,7 +219,9 @@ class ThresholdEvaluationResult:
             alphas = {risk.name: alpha for risk in self.risks}
 
         return {
-            risk.name: risk.p_value_bound_fn(self.empirical_risks[risk.name], self.n_samples, alphas[risk.name])
+            risk.name: risk.compute_p_values(
+                self.empirical_risks[risk.name], self.get_sample_size(risk.name), alphas[risk.name]
+            )
             for risk in self.risks
         }
 
@@ -236,6 +287,10 @@ def evaluate_threshold_risks(
 
     n_samples = len(probe_scores)
     n_thresholds = len(thresholds)
+    sample_labels = labels
+    if sample_labels is None and dataset is not None and any(r.sample_size_computation for r in risk_list):
+        sample_labels = dataset.labels_numpy()
+    risk_sample_sizes = {risk.name: risk.get_sample_size(n_samples, sample_labels) for risk in risk_list}
 
     # Build extra kwargs for the selection strategy
     selection_kwargs: dict = {}
@@ -267,4 +322,5 @@ def evaluate_threshold_risks(
         n_samples=n_samples,
         empirical_risks=empirical_risks_dict,
         risks=risk_list,
+        risk_sample_sizes=risk_sample_sizes,
     )

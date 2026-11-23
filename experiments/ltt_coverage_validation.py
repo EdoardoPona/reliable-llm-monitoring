@@ -35,6 +35,7 @@ from dotenv import load_dotenv
 from dv_ltt_cascade import (
     cascade_metrics,
     ltt_budget_threshold,
+    make_threshold_grid,
     pareto_ht_opt_split,
     prepare_dv_cascade_data,
     split_calib_eval,
@@ -436,11 +437,7 @@ def run_artifact_accuracy_validation(config, output_dir: Path, n_trials_override
                 arrays = {name: saved[name] for name in saved.files}
             if "dev_dv" not in arrays:
                 raise ValueError(f"Saved artifact lacks dev_dv for an independent threshold grid: {artifact}")
-            tau_grid = np.linspace(
-                float(arrays["dev_dv"].min()) - 0.01,
-                float(arrays["dev_dv"].max()) + 0.01,
-                int(shared["tau_steps"]),
-            )
+            tau_grid = make_threshold_grid(arrays["dev_dv"], int(shared["tau_steps"]))
             for trial in range(n_trials):
                 seed = int(coverage["base_seed"]) + trial
                 result = run_accuracy_trial(

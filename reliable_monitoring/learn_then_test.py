@@ -179,7 +179,7 @@ def joint_p_value(
     empirical_risks: Mapping[str, np.ndarray | float],
     risks: list[Risk],
     alphas: Mapping[str, float],
-    n: int,
+    n: int | Mapping[str, int],
 ) -> np.ndarray:
     """Union-bound joint p-value for multi-risk hypothesis testing.
 
@@ -202,7 +202,7 @@ def joint_p_value(
             invoked.  Each must have an entry in both ``empirical_risks``
             and ``alphas`` keyed by ``risk.name``.
         alphas: Mapping from risk name to that risk's target level.
-        n: Sample size used by every bound function.
+        n: Shared sample size, or a sample size for each risk name.
 
     Returns:
         Array of joint p-values, one per threshold.  For scalar inputs
@@ -217,7 +217,7 @@ def joint_p_value(
         raise ValueError("joint_p_value: risks list is empty")
     per_risk = [
         np.asarray(
-            r.p_value_bound_fn(empirical_risks[r.name], n, alphas[r.name]),
+            r.compute_p_values(empirical_risks[r.name], n[r.name] if isinstance(n, Mapping) else n, alphas[r.name]),
             dtype=float,
         )
         for r in risks
@@ -310,9 +310,9 @@ def pareto_filter_thresholds(
     )
 
     risks_2d = eval_result.get_empirical_risks_array()
-    pareto_mask = is_pareto(risks_2d, maximize=False)
-    if not pareto_mask.any():
-        pareto_mask = np.ones(len(tau_grid), dtype=bool)
+    finite = np.isfinite(risks_2d).all(axis=1)
+    pareto_mask = np.zeros(len(tau_grid), dtype=bool)
+    pareto_mask[finite] = is_pareto(risks_2d[finite], maximize=False)
 
     pareto_taus = tau_grid[pareto_mask]
     order = np.argsort(-pareto_taus)
@@ -460,7 +460,7 @@ class RiskParetoLTTResult:
     def select_threshold(self, alpha: float, delta: float) -> float | None:
         """Return the certified threshold with the lowest optimisation risk."""
         p_values = np.asarray(
-            self.guaranteed_risk.p_value_bound_fn(self.ht_guaranteed_risks, self.n_ht, alpha),
+            self.guaranteed_risk.compute_p_values(self.ht_guaranteed_risks, self.n_ht, alpha),
             dtype=float,
         )
         rejected = fixed_sequence_testing(p_values, delta)
@@ -563,6 +563,6 @@ def build_risk_pareto_ltt(
         taus=ordered_taus,
         opt_risks=opt_values[order],
         ht_guaranteed_risks=ht_eval[guaranteed_risk.name],
-        n_ht=len(ht_labels),
+        n_ht=ht_eval.get_sample_size(guaranteed_risk.name),
         guaranteed_risk=guaranteed_risk,
     )

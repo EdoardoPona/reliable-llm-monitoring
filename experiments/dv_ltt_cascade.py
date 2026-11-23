@@ -43,6 +43,18 @@ from reliable_monitoring.risks import BudgetCostRisk, Risk, evaluate_threshold_r
 logger = logging.getLogger(__name__)
 
 
+def make_threshold_grid(reference_scores: np.ndarray, tau_steps: int, mode: str = "continuous") -> np.ndarray:
+    """Construct candidates from development or independent optimisation scores."""
+    if tau_steps < 2:
+        raise ValueError("A threshold grid requires at least two candidates")
+    if mode != "continuous":
+        return np.linspace(0.0, 1.0, tau_steps)
+    scores = np.asarray(reference_scores)
+    if scores.ndim != 1 or not scores.size or not np.isfinite(scores).all():
+        raise ValueError("Threshold reference scores must be a non-empty, finite one-dimensional array")
+    return np.linspace(float(scores.min()) - 0.01, float(scores.max()) + 0.01, tau_steps)
+
+
 # ---------------------------------------------------------------------------
 # Core LTT / cascade functions
 # ---------------------------------------------------------------------------
@@ -137,7 +149,7 @@ def ltt_joint_threshold(
         empirical_risks=eval_result.empirical_risks,
         risks=risks,
         alphas=alphas,
-        n=eval_result.n_samples,
+        n=eval_result.risk_sample_sizes,
     )
 
     rejected = fixed_sequence_testing(p_values, delta)
@@ -234,7 +246,7 @@ def ltt_joint_threshold_split_chains(
         merge_strategy=merge_strategy,
         delegation_scores=delegation_scores,
     )
-    n = eval_result.n_samples
+    p_values = eval_result.compute_p_values(alphas)
     delta_per_risk = delta / len(risks)
 
     # Per-risk certified indices into ``sorted_taus`` (joint set = intersection).
@@ -243,9 +255,8 @@ def ltt_joint_threshold_split_chains(
         ordering = risk_orderings.get(r.name, _default_risk_ordering(r))
         if ordering not in ("ascending", "descending"):
             raise ValueError(f"Invalid ordering for risk '{r.name}': {ordering!r} (use 'ascending' or 'descending')")
-        empirical = eval_result.empirical_risks[r.name]
         # Per-risk p-values evaluated on each tau in ``sorted_taus``
-        p_per_tau = np.asarray(r.p_value_bound_fn(empirical, n, alphas[r.name]), dtype=float)
+        p_per_tau = p_values[r.name]
 
         # Order taus safest-first for this risk
         if ordering == "descending":
@@ -321,11 +332,12 @@ def train_probes(
     activation_config: ActivationConfig,
     *,
     local_only: bool = False,
-) -> tuple[SequenceProbe, LogisticRegression | Ridge, str]:
+) -> tuple[SequenceProbe, LogisticRegression | Ridge, str, np.ndarray]:
     """Train the safety probe (on train split) and DV probe (on dev split).
 
     Returns:
-        (safety_probe, dv_clf, dv_target) where dv_target is "binary" or "continuous".
+        (safety_probe, dv_clf, dv_target, dev_dv_scores), where dv_target is
+        "binary" or "continuous". Development scores define the independent grid.
     """
     use_modal = getattr(config, "use_modal", False)
     modal_gpu = getattr(config, "modal_gpu", None)
@@ -388,7 +400,8 @@ def train_probes(
     logger.info("Training DV probe on dev split...")
     dv_clf: LogisticRegression | Ridge = train_dv_probe(X_dev_dv, v_dev, mode=dv_target)
 
-    return safety_probe, dv_clf, dv_target
+    dev_dv_scores = predict_dv_scores(dv_clf, X_dev_dv, mode=dv_target)
+    return safety_probe, dv_clf, dv_target, dev_dv_scores
 
 
 # ---------------------------------------------------------------------------
@@ -636,6 +649,7 @@ class DVCascadeData:
     v_test: np.ndarray  # delegation value (continuous or binary float)
     dv_auc: float  # DV probe AUC (vs binarised v)
     dv_tau_grid: np.ndarray  # threshold grid adapted to score range
+    dev_dv_scores: np.ndarray  # independent development reference for the grid
 
 
 def prepare_dv_cascade_data(
@@ -663,7 +677,7 @@ def prepare_dv_cascade_data(
     )
 
     # --- Train probes ---
-    safety_probe, dv_clf, dv_target = train_probes(config, activation_config, local_only=local_only)
+    safety_probe, dv_clf, dv_target, dev_dv_scores = train_probes(config, activation_config, local_only=local_only)
 
     # --- Load test split and compute scores ---
     logger.info("Loading test split...")
@@ -707,14 +721,7 @@ def prepare_dv_cascade_data(
     # --- DV threshold grid ---
     if tau_steps is None:
         tau_steps = config.tau_steps
-    if dv_target == "continuous":
-        dv_tau_grid = np.linspace(
-            float(np.min(dv_scores)) - 0.01,
-            float(np.max(dv_scores)) + 0.01,
-            tau_steps,
-        )
-    else:
-        dv_tau_grid = np.linspace(0.0, 1.0, tau_steps)
+    dv_tau_grid = make_threshold_grid(dev_dv_scores, tau_steps, dv_target)
 
     return DVCascadeData(
         safety_probe=safety_probe,
@@ -728,4 +735,5 @@ def prepare_dv_cascade_data(
         v_test=v_test,
         dv_auc=dv_auc,
         dv_tau_grid=dv_tau_grid,
+        dev_dv_scores=dev_dv_scores,
     )

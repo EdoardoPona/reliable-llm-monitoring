@@ -12,8 +12,32 @@ from experiments.dv_ltt_cascade import (
     ltt_budget_threshold,
     ltt_joint_threshold,
     ltt_joint_threshold_split_chains,
+    prepare_dv_cascade_data,
 )
 from reliable_monitoring.risks import AccuracyRisk, BudgetCostRisk
+
+
+def test_live_threshold_grid_uses_development_scores(monkeypatch):
+    from types import SimpleNamespace
+
+    import experiments.dv_ltt_cascade as module
+
+    dev_dv = np.array([-0.2, 0.4])
+    monkeypatch.setattr(module, "train_probes", lambda *args, **kwargs: (None, None, "continuous", dev_dv))
+    monkeypatch.setattr(
+        module,
+        "_load_split",
+        lambda *args, **kwargs: (np.array([0.8, 0.8]), np.array([0.9, 0.9]), np.array([0, 1]), np.zeros((2, 1)), None),
+    )
+    monkeypatch.setattr(module, "predict_dv_scores", lambda *args, **kwargs: np.array([-100.0, 100.0]))
+    config = SimpleNamespace(
+        activations_model_name="test", activations_layer=1, reduction_strategy="mean", tau_steps=10
+    )
+
+    data = prepare_dv_cascade_data(config, local_only=True)
+
+    np.testing.assert_array_equal(data.dev_dv_scores, dev_dv)
+    np.testing.assert_allclose(data.dv_tau_grid, np.linspace(-0.21, 0.41, 10))
 
 
 @pytest.fixture

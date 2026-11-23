@@ -37,6 +37,7 @@ from config import load_config
 from dotenv import load_dotenv
 from dv_ltt_cascade import (
     cascade_metrics,
+    make_threshold_grid,
     pareto_ht_opt_split,
     prepare_dv_cascade_data,
     split_calib_eval,
@@ -50,7 +51,7 @@ from reliable_monitoring.learn_then_test import (
     RiskParetoLTTResult,
     build_risk_pareto_ltt,
 )
-from reliable_monitoring.risks import RISK_RGISTRY, BudgetCostRisk
+from reliable_monitoring.risks import RISK_RGISTRY, BudgetCostRisk, RiskEvaluationContext
 
 load_dotenv()
 apply_aaai_plot_style()
@@ -258,18 +259,16 @@ def risk_pareto_ltt_sweep(
         result = threshold_cascade(eval_ps, eval_bs, eval_delegation_scores, tau, merge_strategy=merge_strategy)
         met = cascade_metrics(result, eval_labels)
         realized_budget = float(result.used_baseline.mean())
-        if guaranteed_risk.name == "accuracy_error":
-            realized_guaranteed_risk = 1.0 - met["accuracy"]
-        elif guaranteed_risk.name == BudgetCostRisk.name:
-            realized_guaranteed_risk = realized_budget
-        else:
-            raise ValueError(f"Unsupported guaranteed risk: {guaranteed_risk.name!r}")
+        context = RiskEvaluationContext(cascade_scores=result, labels=eval_labels)
+        realized_guaranteed_risk = guaranteed_risk.empirical_computation(context)
         results.append(
             {
                 "alpha": float(alpha),
                 "target_performance": float(1.0 - alpha),
                 "tau": tau,
                 "realized_guaranteed_risk": realized_guaranteed_risk,
+                "calibration_sample_size": pareto_ltt.n_ht,
+                "evaluation_sample_size": guaranteed_risk.get_sample_size(len(eval_labels), eval_labels),
                 "realized_budget": realized_budget,
                 "auc": met["auc"],
                 "accuracy": met["accuracy"],
@@ -658,7 +657,7 @@ def run_ltt_calibration(
     eval_labels: np.ndarray,
     eval_dv: np.ndarray,
     eval_uncertainty: np.ndarray,
-    dv_scores_full: np.ndarray,
+    dev_dv_scores: np.ndarray | None,
     dv_target: str,
     config,
     merge_strategy: str,
@@ -669,6 +668,9 @@ def run_ltt_calibration(
         (ltt_sweep_results, ltt_plot_data) where ltt_sweep_results maps signal name
         to a list of per-alpha result dicts, and ltt_plot_data is formatted for plotting
         (or None if no results).
+
+    ``dev_dv_scores`` supplies an independent threshold reference. Older
+    artifacts without development scores use only the optimisation subset.
     """
     guarantee_probability = config.guarantee_probability
     delta = 1.0 - guarantee_probability
@@ -720,16 +722,10 @@ def run_ltt_calibration(
     # Build Pareto LTT for each delegation signal
     calib_uncertainty = probe_uncertainty(calib_ps)
 
-    if dv_target == "continuous":
-        dv_tau_min = float(np.min(dv_scores_full)) - 0.01
-        dv_tau_max = float(np.max(dv_scores_full)) + 0.01
-        dv_tau_grid = np.linspace(dv_tau_min, dv_tau_max, tau_steps)
-    else:
-        dv_tau_grid = np.linspace(0.0, 1.0, tau_steps)
+    dv_reference = calib_dv[opt_idx] if dev_dv_scores is None else dev_dv_scores
+    dv_tau_grid = make_threshold_grid(dv_reference, tau_steps, dv_target)
 
-    unc_tau_min = float(np.min(calib_uncertainty)) - 0.01
-    unc_tau_max = float(np.max(calib_uncertainty)) + 0.01
-    unc_tau_grid = np.linspace(unc_tau_min, unc_tau_max, tau_steps)
+    unc_tau_grid = make_threshold_grid(calib_uncertainty[opt_idx], tau_steps)
 
     signal_configs: dict[str, LTTSignalConfig] = {
         "CTD": LTTSignalConfig(
@@ -823,6 +819,7 @@ def save_results_json(
             "activations_model_name": config.activations_model_name,
             "batch_sizes": sorted(topk_results.keys()),
             "merge_strategy": merge_strategy,
+            "threshold_grid_source": "development",
         },
         "reference": {
             "probe_auc": probe_auc,
@@ -904,7 +901,6 @@ def run_dv_cascade_experiment(
     # --- Train probes & load test data ---
     data = prepare_dv_cascade_data(config, local_only=local_only)
     dv_target = data.dv_target
-    dv_scores_full = data.dv_scores
     dv_auc = data.dv_auc
 
     # --- Split test into calib / eval ---
@@ -960,7 +956,7 @@ def run_dv_cascade_experiment(
         eval_labels,
         eval_dv,
         eval_uncertainty_ltt,
-        dv_scores_full,
+        data.dev_dv_scores,
         dv_target,
         config,
         merge_strategy,

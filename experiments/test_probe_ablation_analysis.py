@@ -1,9 +1,11 @@
 import json
 from types import SimpleNamespace
 
+import dv_cascade_comparison
 import numpy as np
 import pytest
 from dv_cascade_comparison import run_ltt_calibration
+from dv_ltt_cascade import make_threshold_grid, pareto_ht_opt_split
 from ltt_coverage_validation import run_accuracy_trial
 from probe_ablation_analysis import (
     METHOD_SPECIFIC_MERGE_STRATEGIES,
@@ -14,6 +16,97 @@ from probe_ablation_analysis import (
 )
 from saved_ablation_runs import load_saved_run
 from sklearn.metrics import roc_auc_score
+
+from reliable_monitoring.cascade import probe_uncertainty
+
+
+@pytest.mark.parametrize("use_development", [False, True])
+def test_ltt_grid_excludes_evaluation_and_hypothesis_testing_scores(monkeypatch, use_development):
+    n = 100
+    labels = np.tile([0, 1], n // 2)
+    scores = 0.1 + 0.8 * labels
+    dv = np.linspace(-0.2, 0.2, n)
+    ht, opt = pareto_ht_opt_split(n, 0.3, 42)
+    development = np.array([-0.4, 0.4]) if use_development else None
+    expected = make_threshold_grid(dv[opt] if development is None else development, 10)
+    captured = []
+    original_builder = dv_cascade_comparison.build_risk_pareto_ltt
+
+    def capture_grid(**kwargs):
+        captured.append(kwargs["tau_grid"].copy())
+        return original_builder(**kwargs)
+
+    monkeypatch.setattr(dv_cascade_comparison, "build_risk_pareto_ltt", capture_grid)
+    config = SimpleNamespace(
+        guarantee_probability=0.9,
+        tau_steps=10,
+        guaranteed_risk="budget",
+        n_alpha_steps=2,
+        pareto_testing=True,
+        opt_risk="accuracy_error",
+        pareto_split_proportion=0.3,
+        seed=42,
+    )
+    for heldout_extreme in (1.0, 1000.0):
+        changed_dv = dv.copy()
+        changed_dv[ht] = heldout_extreme
+        run_ltt_calibration(
+            scores,
+            scores,
+            labels,
+            changed_dv,
+            scores,
+            scores,
+            labels,
+            np.full(n, heldout_extreme),
+            np.zeros(n),
+            development,
+            "continuous",
+            config,
+            "replace",
+        )
+    # Each call builds CTD and calibrated uncertainty in that order.
+    np.testing.assert_array_equal(captured[0], expected)
+    np.testing.assert_array_equal(captured[2], expected)
+
+
+def test_fnr_calibration_reports_conditional_sample_counts():
+    labels = np.tile([0, 0, 1, 1, 1], 80)
+    scores = 0.1 + 0.8 * labels
+    delegation = np.linspace(-0.4, 0.4, len(labels))
+    config = SimpleNamespace(
+        guarantee_probability=0.9,
+        tau_steps=10,
+        guaranteed_risk="false_negative_rate",
+        guarantee_alphas=[0.1],
+        pareto_testing=True,
+        opt_risk="budget",
+        pareto_split_proportion=0.3,
+        seed=42,
+    )
+    results, _ = run_ltt_calibration(
+        scores,
+        scores,
+        labels,
+        delegation,
+        scores,
+        scores,
+        labels,
+        delegation,
+        probe_uncertainty(scores, reference=scores),
+        np.array([-0.5, 0.5]),
+        "continuous",
+        config,
+        "replace",
+    )
+
+    ht, _ = pareto_ht_opt_split(len(labels), 0.3, 42)
+    for method in ("CTD", "Unc. calibrated"):
+        point = results[method][0]
+        assert point["calibration_sample_size"] == int(labels[ht].sum())
+        assert point["evaluation_sample_size"] == 240
+        assert point["realized_guaranteed_risk"] == 0.0
+        assert point["realized_budget"] == 0.0
 
 
 def test_evaluate_saved_score_artifact(tmp_path):
@@ -31,6 +124,7 @@ def test_evaluate_saved_score_artifact(tmp_path):
     scores_path = tmp_path / "scores.npz"
     np.savez_compressed(
         scores_path,
+        dev_dv=np.linspace(-0.5, 0.5, 120),
         test_probe=probe,
         test_expert=expert,
         test_labels=labels,
@@ -62,6 +156,7 @@ def test_evaluate_saved_score_artifact(tmp_path):
     result = evaluate_artifact(scores_path)
 
     assert result["cell"] == "attention_attention"
+    assert result["threshold_grid_source"] == "development"
     assert 0 <= result["probe_auc"] <= 1
     assert -1 <= result["dv_spearman"] <= 1
     assert result["opt_risk"] == "accuracy_error"
@@ -191,6 +286,7 @@ def test_evaluate_accuracy_guarantee_from_saved_scores(tmp_path):
     )
 
     assert result["guaranteed_risk"] == "accuracy_error"
+    assert result["threshold_grid_source"] == "optimisation"
     assert result["opt_risk"] == "budget"
     assert result["ltt"]["CTD"]
     assert all("target_performance" in row for row in result["ltt"]["CTD"])

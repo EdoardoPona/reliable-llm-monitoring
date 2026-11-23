@@ -14,7 +14,7 @@ from reliable_monitoring.learn_then_test import (
     graphical_testing,
     joint_p_value,
 )
-from reliable_monitoring.risks import AccuracyRisk, BudgetCostRisk, Risk
+from reliable_monitoring.risks import AccuracyRisk, BudgetCostRisk, FalseNegativeRisk, Risk
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -247,6 +247,17 @@ def _make_risk(name: str, bound_fn) -> Risk:
 
 
 class TestJointPValue:
+    def test_risks_can_use_different_sample_sizes(self):
+        empirical = {"budget": np.array([0.2]), "false_negative_rate": np.array([0.1])}
+        alphas = {"budget": 0.4, "false_negative_rate": 0.3}
+        result = joint_p_value(
+            empirical, [BudgetCostRisk, FalseNegativeRisk], alphas, n={"budget": 100, "false_negative_rate": 20}
+        )
+        expected = np.maximum(
+            binomial(empirical["budget"], 100, 0.4), hb_p_value(empirical["false_negative_rate"], 20, 0.3)
+        )
+        np.testing.assert_array_equal(result, expected)
+
     @pytest.fixture
     def two_binomial_risks(self):
         return [_make_risk("budget", binomial), _make_risk("safety", binomial)]
@@ -335,6 +346,31 @@ class TestJointPValue:
 
 
 class TestRiskParetoLTT:
+    @pytest.mark.parametrize("positive_count", [0, 30])
+    def test_fnr_selector_uses_conditional_testing_count(self, positive_count):
+        opt_labels = np.tile([0, 1], 50)
+        ht_labels = np.zeros(100, dtype=int)
+        ht_labels[:positive_count] = 1
+        selector = build_risk_pareto_ltt(
+            ht_probe_scores=ht_labels.astype(float),
+            ht_baseline_scores=ht_labels.astype(float),
+            ht_labels=ht_labels,
+            ht_delegation_scores=np.zeros(100),
+            opt_probe_scores=opt_labels.astype(float),
+            opt_baseline_scores=opt_labels.astype(float),
+            opt_labels=opt_labels,
+            opt_delegation_scores=np.zeros(100),
+            tau_grid=np.array([-1.0, 1.0]),
+            guaranteed_risk=FalseNegativeRisk,
+            opt_risk=BudgetCostRisk,
+        )
+        assert selector.n_ht == positive_count
+        if positive_count:
+            assert selector.select_threshold(alpha=0.5, delta=0.1) == 1.0
+        else:
+            assert selector.select_threshold(alpha=0.5, delta=0.1) is None
+            assert selector.select_threshold_empirical(alpha=0.5) is None
+
     @pytest.fixture
     def cascade_splits(self):
         rng = np.random.default_rng(91)
