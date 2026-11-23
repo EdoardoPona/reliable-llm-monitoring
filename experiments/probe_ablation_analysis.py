@@ -23,7 +23,7 @@ from dv_cascade_comparison import (
     plot_single_batch_size,
     run_ltt_calibration,
 )
-from dv_ltt_cascade import split_calib_eval
+from dv_ltt_cascade import calibration_reference_scores, pareto_ht_opt_split, split_calib_eval
 from scipy.stats import spearmanr
 from sklearn.metrics import accuracy_score, roc_auc_score
 
@@ -87,8 +87,9 @@ def evaluate_artifact(
 ) -> dict:
     """Evaluate one saved score artifact under a chosen Pareto objective.
 
-    Threshold grids use development scores, with an independent optimisation
-    fallback for older artifacts. This is a revised calibration protocol.
+    Both routing references use matching development examples, with an
+    independent optimisation fallback for older artifacts. The same fixed
+    uncertainty CDF is used for calibration and evaluation. This is a revised protocol.
     Passing ``opt_risk="roc_auc_error"`` recalibrates the Pareto/LTT threshold
     from the saved scores without retraining probes or loading activations.
     """
@@ -137,7 +138,12 @@ def evaluate_artifact(
     assert eval_dv is not None
     assert eval_value is not None
 
-    eval_uncertainty = probe_uncertainty(eval_ps, reference=calib_ps)
+    _, opt_idx = pareto_ht_opt_split(len(calib_dv), config.pareto_split_proportion, config.seed)
+    probe_reference, _ = calibration_reference_scores(
+        calib_ps[opt_idx], calib_dv[opt_idx], arrays.get("dev_probe"), arrays.get("dev_dv")
+    )
+    reference_source = "development" if "dev_probe" in arrays and "dev_dv" in arrays else "optimisation"
+    eval_uncertainty = probe_uncertainty(eval_ps, reference=probe_reference)
     ltt_by_merge = {}
     ltt_plot_by_merge = {}
     for strategy in {
@@ -153,11 +159,11 @@ def evaluate_artifact(
             eval_expert,
             eval_labels,
             eval_dv,
-            eval_uncertainty,
             arrays.get("dev_dv"),
             "continuous",
             config,
             strategy,
+            dev_probe_scores=arrays.get("dev_probe"),
         )
         ltt_by_merge[strategy] = strategy_ltt
         ltt_plot_by_merge[strategy] = strategy_plot or {}
@@ -251,7 +257,8 @@ def evaluate_artifact(
         "expert": config.expert_name,
         "seed": config.seed,
         "opt_risk": config.opt_risk,
-        "threshold_grid_source": "development" if "dev_dv" in arrays else "optimisation",
+        "threshold_grid_source": reference_source,
+        "uncertainty_cdf_source": reference_source,
         "batch_size": batch_size,
         "probe": config.probe,
         "dv_probe": config.dv_probe,
@@ -853,7 +860,6 @@ def evaluate_accuracy_guarantee_artifact(
     assert eval_ps is not None and eval_expert is not None
     assert eval_labels is not None and eval_dv is not None
 
-    eval_uncertainty = probe_uncertainty(eval_ps, reference=calib_ps)
     ltt, _ = run_ltt_calibration(
         calib_ps,
         calib_expert,
@@ -863,11 +869,11 @@ def evaluate_accuracy_guarantee_artifact(
         eval_expert,
         eval_labels,
         eval_dv,
-        eval_uncertainty,
         arrays.get("dev_dv"),
         "continuous",
         config,
         config.merge_strategy,
+        dev_probe_scores=arrays.get("dev_probe"),
     )
     return {
         "cell": config.cell_name,
@@ -875,7 +881,8 @@ def evaluate_accuracy_guarantee_artifact(
         "seed": config.seed,
         "guaranteed_risk": config.guaranteed_risk,
         "opt_risk": config.opt_risk,
-        "threshold_grid_source": "development" if "dev_dv" in arrays else "optimisation",
+        "threshold_grid_source": "development" if "dev_probe" in arrays and "dev_dv" in arrays else "optimisation",
+        "uncertainty_cdf_source": "development" if "dev_probe" in arrays and "dev_dv" in arrays else "optimisation",
         "ltt": ltt,
     }
 

@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-from dv_ltt_cascade import split_calib_eval
+from dv_ltt_cascade import pareto_ht_opt_split, split_calib_eval
 from sklearn.metrics import roc_auc_score
 
 from reliable_monitoring.cascade import probe_uncertainty
@@ -48,7 +48,8 @@ def load_saved_run(path: Path, *, require_ltt: bool = False) -> dict:
         if missing:
             names = ", ".join(sorted(missing))
             raise ValueError(f"Score artifact {path} is missing: {names}")
-        arrays = {name: saved[name] for name in required}
+        available = required | ({"dev_probe", "dev_dv"} & set(saved.files))
+        arrays = {name: saved[name] for name in available}
 
     calibration, evaluation = split_calib_eval(
         arrays["test_probe"],
@@ -83,6 +84,22 @@ def load_saved_run(path: Path, *, require_ltt: bool = False) -> dict:
             f"Run `uv run experiments/probe_ablation_analysis.py {path.parents[3]}` first."
         )
 
+    # Follow the reference recorded with the results, including archived full-calibration runs.
+    reference_source = "development" if "dev_probe" in arrays and "dev_dv" in arrays else "optimisation"
+    if saved_results is not None:
+        reference_source = saved_results.get("uncertainty_cdf_source", "calibration")
+    if reference_source == "development":
+        if "dev_probe" not in arrays:
+            raise ValueError(f"Development CDF scores are missing from {path}")
+        probe_reference = arrays["dev_probe"]
+    elif reference_source == "optimisation":
+        _, opt_idx = pareto_ht_opt_split(len(calib_ps), config.pareto_split_proportion, config.seed)
+        probe_reference = calib_ps[opt_idx]
+    elif reference_source == "calibration":
+        probe_reference = calib_ps
+    else:
+        raise ValueError(f"Unknown uncertainty CDF source {reference_source!r} in {results_path}")
+
     return {
         "config": config,
         "calib_ps": calib_ps,
@@ -97,7 +114,8 @@ def load_saved_run(path: Path, *, require_ltt: bool = False) -> dict:
         "eval_dv": eval_dv,
         "eval_v": eval_v,
         "eval_groups": eval_groups,
-        "unc": probe_uncertainty(eval_ps, reference=calib_ps),
+        "unc": probe_uncertainty(eval_ps, reference=probe_reference),
+        "uncertainty_cdf_source": reference_source,
         "probe_auc": float(roc_auc_score(eval_labels, eval_ps)),
         "baseline_auc": float(roc_auc_score(eval_labels, eval_bs)),
         "ltt": saved_results["ltt"] if saved_results is not None else None,

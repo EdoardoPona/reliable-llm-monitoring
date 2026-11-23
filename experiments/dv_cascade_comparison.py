@@ -36,6 +36,7 @@ from aaai_plot_style import AAAI_TEXT_WIDTH, apply_aaai_plot_style
 from config import load_config
 from dotenv import load_dotenv
 from dv_ltt_cascade import (
+    calibration_reference_scores,
     cascade_metrics,
     make_threshold_grid,
     pareto_ht_opt_split,
@@ -656,11 +657,12 @@ def run_ltt_calibration(
     eval_bs: np.ndarray,
     eval_labels: np.ndarray,
     eval_dv: np.ndarray,
-    eval_uncertainty: np.ndarray,
     dev_dv_scores: np.ndarray | None,
     dv_target: str,
     config,
     merge_strategy: str,
+    *,
+    dev_probe_scores: np.ndarray | None = None,
 ) -> tuple[dict[str, list[dict]], dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] | None]:
     """Build Pareto LTTs for each delegation signal and sweep guarantee levels.
 
@@ -669,8 +671,11 @@ def run_ltt_calibration(
         to a list of per-alpha result dicts, and ltt_plot_data is formatted for plotting
         (or None if no results).
 
-    ``dev_dv_scores`` supplies an independent threshold reference. Older
-    artifacts without development scores use only the optimisation subset.
+    Development probe and DV scores must describe the same examples. They
+    define both threshold grids and the uncertainty CDF. Older artifacts
+    missing either development array use the independent optimisation subset
+    for both methods. The fixed CDF is reused on optimisation, testing, and
+    evaluation examples.
     """
     guarantee_probability = config.guarantee_probability
     delta = 1.0 - guarantee_probability
@@ -719,13 +724,15 @@ def run_ltt_calibration(
     ht_idx, opt_idx = pareto_ht_opt_split(len(calib_dv), pareto_proportion, config.seed)
     opt_ps, opt_bs, opt_labels = calib_ps[opt_idx], calib_bs[opt_idx], calib_labels[opt_idx]
 
-    # Build Pareto LTT for each delegation signal
-    calib_uncertainty = probe_uncertainty(calib_ps)
-
-    dv_reference = calib_dv[opt_idx] if dev_dv_scores is None else dev_dv_scores
+    # Define both routing references before evaluating testing or evaluation scores.
+    probe_reference, dv_reference = calibration_reference_scores(
+        opt_ps, calib_dv[opt_idx], dev_probe_scores, dev_dv_scores
+    )
+    calib_uncertainty = probe_uncertainty(calib_ps, reference=probe_reference)
+    eval_uncertainty = probe_uncertainty(eval_ps, reference=probe_reference)
     dv_tau_grid = make_threshold_grid(dv_reference, tau_steps, dv_target)
-
-    unc_tau_grid = make_threshold_grid(calib_uncertainty[opt_idx], tau_steps)
+    reference_uncertainty = probe_uncertainty(probe_reference, reference=probe_reference)
+    unc_tau_grid = make_threshold_grid(reference_uncertainty, tau_steps)
 
     signal_configs: dict[str, LTTSignalConfig] = {
         "CTD": LTTSignalConfig(
@@ -820,6 +827,7 @@ def save_results_json(
             "batch_sizes": sorted(topk_results.keys()),
             "merge_strategy": merge_strategy,
             "threshold_grid_source": "development",
+            "uncertainty_cdf_source": "development",
         },
         "reference": {
             "probe_auc": probe_auc,
@@ -927,12 +935,6 @@ def run_dv_cascade_experiment(
     # For the batched top-k uncertainty baseline, pass ranking_scores=None so
     # that select_fixed_budget_amount uses its default within-batch median
     # ranking (McKenzie et al. applied per batch).  No precomputed scores needed.
-    #
-    # For the uncertainty calibrated threshold (LTT), we need a per-instance
-    # signal in the same space as the calibration scores: rank of each eval
-    # score within the sorted calib distribution.  This makes the tau found
-    # during calibration transfer directly and requires no pool at test time.
-    eval_uncertainty_ltt = probe_uncertainty(eval_ps, reference=calib_ps)
     signals = {
         "Unc. top-k": None,  # default: within-batch median ranking (McKenzie)
         "DV top-k": eval_dv,
@@ -955,11 +957,11 @@ def run_dv_cascade_experiment(
         eval_bs,
         eval_labels,
         eval_dv,
-        eval_uncertainty_ltt,
         data.dev_dv_scores,
         dv_target,
         config,
         merge_strategy,
+        dev_probe_scores=data.dev_probe_scores,
     )
 
     # --- Global oracle ---

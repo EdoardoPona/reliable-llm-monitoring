@@ -225,8 +225,8 @@ def probe_uncertainty(
     Args:
         probe_scores: Scores to compute uncertainty for.
         reference: Reference array used to define the percentile scale.  Pass the
-            calibration split here when computing the signal for an eval split, so
-            both splits share the same reference distribution.  When ``None``,
+            development or independent optimisation split here for calibrated
+            routing. Reuse that reference for calibration and evaluation. When ``None``,
             ``probe_scores`` is used as its own reference.
 
     Returns:

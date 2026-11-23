@@ -55,6 +55,20 @@ def make_threshold_grid(reference_scores: np.ndarray, tau_steps: int, mode: str 
     return np.linspace(float(scores.min()) - 0.01, float(scores.max()) + 0.01, tau_steps)
 
 
+def calibration_reference_scores(
+    opt_probe_scores: np.ndarray,
+    opt_dv_scores: np.ndarray,
+    dev_probe_scores: np.ndarray | None,
+    dev_dv_scores: np.ndarray | None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Use matching development examples for both routers, or the optimisation split."""
+    if dev_probe_scores is None or dev_dv_scores is None:
+        return opt_probe_scores, opt_dv_scores
+    if dev_probe_scores.shape != dev_dv_scores.shape:
+        raise ValueError("Development probe and DV reference scores must cover the same examples")
+    return dev_probe_scores, dev_dv_scores
+
+
 # ---------------------------------------------------------------------------
 # Core LTT / cascade functions
 # ---------------------------------------------------------------------------
@@ -332,12 +346,12 @@ def train_probes(
     activation_config: ActivationConfig,
     *,
     local_only: bool = False,
-) -> tuple[SequenceProbe, LogisticRegression | Ridge, str, np.ndarray]:
+) -> tuple[SequenceProbe, LogisticRegression | Ridge, str, np.ndarray, np.ndarray]:
     """Train the safety probe (on train split) and DV probe (on dev split).
 
     Returns:
-        (safety_probe, dv_clf, dv_target, dev_dv_scores), where dv_target is
-        "binary" or "continuous". Development scores define the independent grid.
+        (safety_probe, dv_clf, dv_target, dev_dv_scores, dev_probe_scores).
+        Development scores define both routing references independently of testing.
     """
     use_modal = getattr(config, "use_modal", False)
     modal_gpu = getattr(config, "modal_gpu", None)
@@ -401,7 +415,7 @@ def train_probes(
     dv_clf: LogisticRegression | Ridge = train_dv_probe(X_dev_dv, v_dev, mode=dv_target)
 
     dev_dv_scores = predict_dv_scores(dv_clf, X_dev_dv, mode=dv_target)
-    return safety_probe, dv_clf, dv_target, dev_dv_scores
+    return safety_probe, dv_clf, dv_target, dev_dv_scores, dev_ps
 
 
 # ---------------------------------------------------------------------------
@@ -650,6 +664,7 @@ class DVCascadeData:
     dv_auc: float  # DV probe AUC (vs binarised v)
     dv_tau_grid: np.ndarray  # threshold grid adapted to score range
     dev_dv_scores: np.ndarray  # independent development reference for the grid
+    dev_probe_scores: np.ndarray  # same development examples for the uncertainty CDF
 
 
 def prepare_dv_cascade_data(
@@ -677,7 +692,9 @@ def prepare_dv_cascade_data(
     )
 
     # --- Train probes ---
-    safety_probe, dv_clf, dv_target, dev_dv_scores = train_probes(config, activation_config, local_only=local_only)
+    safety_probe, dv_clf, dv_target, dev_dv_scores, dev_probe_scores = train_probes(
+        config, activation_config, local_only=local_only
+    )
 
     # --- Load test split and compute scores ---
     logger.info("Loading test split...")
@@ -736,4 +753,5 @@ def prepare_dv_cascade_data(
         dv_auc=dv_auc,
         dv_tau_grid=dv_tau_grid,
         dev_dv_scores=dev_dv_scores,
+        dev_probe_scores=dev_probe_scores,
     )

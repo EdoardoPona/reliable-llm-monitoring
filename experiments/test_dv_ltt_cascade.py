@@ -23,7 +23,8 @@ def test_live_threshold_grid_uses_development_scores(monkeypatch):
     import experiments.dv_ltt_cascade as module
 
     dev_dv = np.array([-0.2, 0.4])
-    monkeypatch.setattr(module, "train_probes", lambda *args, **kwargs: (None, None, "continuous", dev_dv))
+    dev_probe = np.array([0.1, 0.9])
+    monkeypatch.setattr(module, "train_probes", lambda *args, **kwargs: (None, None, "continuous", dev_dv, dev_probe))
     monkeypatch.setattr(
         module,
         "_load_split",
@@ -37,6 +38,7 @@ def test_live_threshold_grid_uses_development_scores(monkeypatch):
     data = prepare_dv_cascade_data(config, local_only=True)
 
     np.testing.assert_array_equal(data.dev_dv_scores, dev_dv)
+    np.testing.assert_array_equal(data.dev_probe_scores, dev_probe)
     np.testing.assert_allclose(data.dv_tau_grid, np.linspace(-0.21, 0.41, 10))
 
 

@@ -143,8 +143,9 @@ def load_run(run_dir: Path) -> dict:
         )
     print(f"  ✓ probe AUC check passed ({actual_probe_auc:.4f} ≈ {expected_probe_auc:.4f})")
 
-    # Uncertainty signal: rank eval scores within sorted calib distribution
-    unc = probe_uncertainty(eval_ps, reference=calib_ps)
+    cdf_source = saved.get("config", {}).get("uncertainty_cdf_source", "calibration")
+    probe_reference = data.dev_probe_scores if cdf_source == "development" else calib_ps
+    unc = probe_uncertainty(eval_ps, reference=probe_reference)
 
     return dict(
         config=config,
