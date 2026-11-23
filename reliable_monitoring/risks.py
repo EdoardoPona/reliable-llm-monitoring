@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from sklearn.metrics import accuracy_score, roc_auc_score
 
-from reliable_monitoring.bounds import binomial, hb_p_value
+from reliable_monitoring.bounds import binomial, exact_binomial, hb_p_value
 from reliable_monitoring.cascade import CascadePredictionResults
 
 if TYPE_CHECKING:
@@ -146,7 +146,7 @@ FalseNegativeRisk = Risk(
     name="false_negative_rate",
     description="False Negative Rate (1 - Recall)",
     empirical_computation=false_negative_computation,
-    p_value_bound_fn=hb_p_value,
+    p_value_bound_fn=exact_binomial,
     sample_size_computation=unsafe_sample_size,
 )
 register_risk(FalseNegativeRisk)

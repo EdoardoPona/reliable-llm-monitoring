@@ -35,6 +35,20 @@ def binomial(r_hat: np.ndarray | float, n: int, p: float, tail: bool = False) ->
     return p_values
 
 
+def exact_binomial(r_hat: np.ndarray | float, n: int, p: float) -> np.ndarray:
+    """One-sided binomial p-values for empirical Bernoulli error rates.
+
+    Recover the integer error count by rounding to avoid adding an error
+    when floating-point multiplication puts an integer just above its value.
+    The sample size must count observations supporting this particular risk.
+    """
+    counts = n * np.atleast_1d(r_hat)
+    integer_counts = np.rint(counts)
+    if not np.allclose(counts, integer_counts, rtol=0.0, atol=1e-8):
+        raise ValueError("Exact binomial tests require an integer number of Bernoulli errors")
+    return np.asarray(binom.cdf(integer_counts.astype(int), n, p))
+
+
 def h1(y, mu):
     return y * np.log(y / mu) + (1 - y) * np.log((1 - y) / (1 - mu))
 

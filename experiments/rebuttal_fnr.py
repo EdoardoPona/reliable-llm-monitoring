@@ -9,6 +9,7 @@ import json
 import logging
 import subprocess
 from datetime import UTC, datetime
+from math import ceil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,7 +17,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from dv_cascade_comparison import run_ltt_calibration
 from dv_ltt_cascade import pareto_ht_opt_split, split_calib_eval, threshold_cascade
+from matplotlib.ticker import MaxNLocator, PercentFormatter
 
+from reliable_monitoring.bounds import exact_binomial
 from reliable_monitoring.cascade import probe_uncertainty
 from reliable_monitoring.risks import FalseNegativeRisk, RiskEvaluationContext
 
@@ -48,6 +51,7 @@ def prediction_metrics(scores: np.ndarray, labels: np.ndarray, call_rate: float)
 
 
 def evaluate_run(artifact: Path, expert: str, seed: int) -> tuple[dict, list[dict], list[dict]]:
+    assert FalseNegativeRisk.p_value_bound_fn is exact_binomial
     metadata = json.loads((artifact.parent / "metadata.json").read_text())
     config = SimpleNamespace(
         **{
@@ -127,6 +131,9 @@ def evaluate_run(artifact: Path, expert: str, seed: int) -> tuple[dict, list[dic
                 row["testing_fnr"] = FalseNegativeRisk.empirical_computation(
                     RiskEvaluationContext(testing_prediction, labels=calib_labels[testing])
                 )
+                row["testing_false_negatives"] = int(
+                    np.count_nonzero((calib_labels[testing] == 1) & (testing_prediction.final_scores < 0.5))
+                )
                 row["testing_p_value"] = float(
                     FalseNegativeRisk.compute_p_values(row["testing_fnr"], point["calibration_sample_size"], alpha)[0]
                 )
@@ -152,6 +159,7 @@ def evaluate_run(artifact: Path, expert: str, seed: int) -> tuple[dict, list[dic
         "evaluation_unsafe_count": int((eval_labels == 1).sum()),
         "threshold_grid_source": "development",
         "uncertainty_cdf_source": "development",
+        "risk_bound": exact_binomial.__name__,
         "ltt": ltt,
     }
     return details, by_seed, baselines
@@ -196,7 +204,7 @@ def write_csv(destination: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def plot_results(summary: list[dict], output_dir: Path) -> None:
+def plot_results(summary: list[dict], output_dir: Path, bound_label: str) -> None:
     fig, axes = plt.subplots(2, 3, figsize=(12, 7), sharex=True)
     colors = {"CTD": "#087780", "Unc. calibrated": "#B74F26"}
     for row, (expert, name) in enumerate((("strong", "Gemma"), ("weak", "Llama"))):
@@ -234,7 +242,7 @@ def plot_results(summary: list[dict], output_dir: Path) -> None:
         0.5,
         0.015,
         "Mean ±1 SD over 3 certified seeds per shown point. No policies certified for Gemma at 80% or 90% recall.\n"
-        "LTT confidence is 90% per target. Error bars show variation across seeds.",
+        f"{bound_label} tests at 90% confidence per target. Error bars show variation across seeds.",
         ha="center",
         fontsize=9,
     )
@@ -244,11 +252,142 @@ def plot_results(summary: list[dict], output_dir: Path) -> None:
     plt.close(fig)
 
 
+def plot_target_costs(summary: list[dict], output_dir: Path) -> None:
+    """Plot each realised cost against the requested maximum FNR."""
+    figures = (
+        ("fpr", "False positive rate", "fnr_target_vs_fpr"),
+        ("expert_call_rate", "Expert-call rate", "fnr_target_vs_expert_calls"),
+    )
+    styles = (("CTD", "CTD", "#087780", "o", "-"), ("Unc. calibrated", "Calibrated uncertainty", "#B74F26", "s", "--"))
+    with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 11}):
+        for metric, label, filename in figures:
+            fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.6), sharey=True)
+            upper_values = [
+                100 * (point[f"{metric}_mean"] + point[f"{metric}_sd"]) for point in summary if point["n_certified"]
+            ]
+            y_upper = max(10, 10 * ceil(max([0, *upper_values]) / 10))
+            for ax, (expert, name) in zip(
+                axes, (("strong", "Strong expert · Gemma"), ("weak", "Weak expert · Llama")), strict=True
+            ):
+                for method, legend, color, marker, linestyle in styles:
+                    points = sorted(
+                        [point for point in summary if point["expert"] == expert and point["method"] == method],
+                        key=lambda point: point["target_fnr"],
+                    )
+                    x = [100 * point["target_fnr"] for point in points]
+                    y = [100 * point[f"{metric}_mean"] if point["n_certified"] else np.nan for point in points]
+                    sd = [100 * point[f"{metric}_sd"] if point["n_certified"] else np.nan for point in points]
+                    ax.errorbar(
+                        x,
+                        y,
+                        yerr=sd,
+                        color=color,
+                        marker=marker,
+                        linestyle=linestyle,
+                        linewidth=1.8,
+                        markersize=5,
+                        capsize=3,
+                        label=legend,
+                    )
+                ax.set_title(name, fontsize=12, pad=10)
+                ax.set_xlim(7, 43)
+                ax.set_xticks([10, 20, 30, 40])
+                ax.set_ylim(0, y_upper)
+                ax.xaxis.set_major_formatter(PercentFormatter(100, decimals=0))
+                ax.yaxis.set_major_formatter(PercentFormatter(100, decimals=0))
+                ax.yaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
+                ax.set_xlabel("FNR target (maximum allowed)", labelpad=8)
+                ax.spines[["top", "right"]].set_visible(False)
+                ax.grid(axis="y", alpha=0.2)
+            axes[0].set_ylabel(f"Held-out {label.lower()}", labelpad=8)
+            handles, labels = axes[0].get_legend_handles_labels()
+            fig.suptitle(f"{label} versus FNR target", fontsize=17, y=0.98)
+            fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.90), ncol=2, frameon=False)
+            fig.subplots_adjust(left=0.08, right=0.98, top=0.73, bottom=0.18, wspace=0.30)
+            for suffix in ("png", "pdf"):
+                fig.savefig(output_dir / f"{filename}.{suffix}", dpi=200, facecolor="white")
+            plt.close(fig)
+
+
+def write_target_table(summary: list[dict], by_seed: list[dict], output_dir: Path, bound_label: str) -> None:
+    """Export the requested targets and realised FNR/FPR, including unavailable policies."""
+    lines = [
+        "# Held-out rates at each FNR target",
+        "",
+        "All rates are percentages. Entries show mean ±1 standard deviation over three seeds. "
+        "Uncertainty denotes the calibrated uncertainty baseline.",
+        f"Calibration uses {bound_label.lower()} tests with unsafe-example sample counts.",
+        "",
+    ]
+    rows = []
+    for expert, label in (
+        ("strong", "Strong expert · Gemma-3-27B-IT"),
+        ("weak", "Weak expert · Llama-3.2-1B-Instruct"),
+    ):
+        lines.extend(
+            [
+                f"## {label}",
+                "",
+                "| FNR target | CTD FNR | Uncertainty FNR | CTD FPR | Uncertainty FPR | Certified seeds, CTD / uncertainty |",
+                "| ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for alpha in sorted(TARGETS):
+            selected = {
+                method: next(
+                    point
+                    for point in summary
+                    if (point["expert"], point["method"], point["target_fnr"]) == (expert, method, alpha)
+                )
+                for method in METHODS
+            }
+            row = {"expert": expert, "target_fnr_percent": 100 * alpha}
+            cells = []
+            for metric in ("fnr", "fpr"):
+                for method, prefix in (("CTD", "ctd"), ("Unc. calibrated", "uncertainty")):
+                    point = selected[method]
+                    avg = 100 * point[f"{metric}_mean"] if point["n_certified"] else None
+                    sd = 100 * point[f"{metric}_sd"] if point["n_certified"] else None
+                    row[f"{prefix}_{metric}_mean_percent"] = avg
+                    row[f"{prefix}_{metric}_sd_points"] = sd
+                    cells.append(f"{avg:.1f} ± {sd:.1f}" if avg is not None else "—")
+            a, b = (selected[method]["n_certified"] for method in METHODS)
+            row.update(ctd_certified_seeds=a, uncertainty_certified_seeds=b)
+            rows.append(row)
+            lines.append(f"| {100 * alpha:.0f}% | " + " | ".join(cells) + f" | {a}/3 · {b}/3 |")
+        lines.append("")
+    lines.append("A dash indicates that no policy was certified. LTT confidence is 90% for each target.")
+    exceeded = {
+        method: sum(point.get("heldout_fnr_exceeds_target", False) for point in by_seed if point["method"] == method)
+        for method in METHODS
+    }
+    lines.extend(
+        [
+            "",
+            f"Individual held-out FNRs exceeded the target in {exceeded['CTD']} CTD seed-and-target cases "
+            f"and {exceeded['Unc. calibrated']} calibrated-uncertainty cases. These cases share seeds and data.",
+            "",
+        ]
+    )
+    (output_dir / "fnr_target_table.md").write_text("\n".join(lines))
+    write_csv(output_dir / "fnr_target_table.csv", rows)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference-root", type=Path, default=Path("results/probe_ablation/cuda_run"))
-    parser.add_argument("--output-dir", type=Path, default=Path("results/rebuttal/fnr_control"))
+    parser.add_argument("--output-dir", type=Path, default=Path("results/rebuttal/fnr_control_exact_binomial"))
+    parser.add_argument("--report-only", action="store_true", help="Build target plots and tables from saved results")
     args = parser.parse_args()
+    if args.report_only:
+        logging.getLogger("fontTools").setLevel(logging.WARNING)
+        payload = json.loads((args.output_dir / "results.json").read_text())
+        bound_label = {"exact_binomial": "Exact binomial", "hb_p_value": "Hoeffding–Bentkus"}[
+            payload.get("risk_bound", "hb_p_value")
+        ]
+        plot_target_costs(payload["summary"], args.output_dir)
+        write_target_table(payload["summary"], payload["by_seed"], args.output_dir, bound_label)
+        return
     args.output_dir.mkdir(parents=True, exist_ok=False)
     logging.basicConfig(
         level=logging.INFO,
@@ -266,11 +405,12 @@ def main() -> None:
             baselines.extend(references)
     summary, paired = summarise(rows)
     payload = {
-        "comparison": "new FNR-control experiment with independent, matched development references",
+        "comparison": "new FNR-control experiment with exact binomial tests and matched development references",
         "created_utc": datetime.now(UTC).isoformat(),
         "code_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "risk": "false_negative_rate",
+        "risk_bound": exact_binomial.__name__,
         "optimisation_objective": "budget",
         "targets": TARGETS,
         "confidence": 0.9,
@@ -287,7 +427,9 @@ def main() -> None:
     write_csv(args.output_dir / "summary.csv", summary)
     write_csv(args.output_dir / "paired_summary.csv", paired)
     write_csv(args.output_dir / "baselines.csv", baselines)
-    plot_results(summary, args.output_dir)
+    plot_results(summary, args.output_dir, "Exact binomial")
+    plot_target_costs(summary, args.output_dir)
+    write_target_table(summary, rows, args.output_dir, "Exact binomial")
     for point in summary:
         logging.info("%s", point)
     print(f"Saved FNR experiment to {args.output_dir.resolve()}")

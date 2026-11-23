@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from reliable_monitoring.bounds import binomial, hb_p_value
+from reliable_monitoring.bounds import binomial, exact_binomial, hb_p_value
 from reliable_monitoring.graphical_test_graphs import chain_graph, lattice_graph
 from reliable_monitoring.learn_then_test import (
     Hypothesis,
@@ -254,7 +254,7 @@ class TestJointPValue:
             empirical, [BudgetCostRisk, FalseNegativeRisk], alphas, n={"budget": 100, "false_negative_rate": 20}
         )
         expected = np.maximum(
-            binomial(empirical["budget"], 100, 0.4), hb_p_value(empirical["false_negative_rate"], 20, 0.3)
+            binomial(empirical["budget"], 100, 0.4), exact_binomial(empirical["false_negative_rate"], 20, 0.3)
         )
         np.testing.assert_array_equal(result, expected)
 
