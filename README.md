@@ -30,6 +30,11 @@ The training and evaluation JSONL files are released by McKenzie et al. in the
 Download the balanced training, Anthropic HH, MT, MTS, and ToolACE files and
 preserve the directory layout used by the experiment configurations.
 
+## Computing infrastructure
+
+Inference and activation extraction used an NVIDIA A40 GPU. Some auxiliary
+computations were performed on a local laptop.
+
 ## Main probe-architecture experiments
 
 Train the seven probe-ablation cells for both experts and three seeds. Each

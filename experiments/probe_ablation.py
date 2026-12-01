@@ -95,6 +95,12 @@ def _load_train(config, kinds: set[str]):
     return _attach_activations(dataset, _fetch_activations(dataset, path, config, kinds))
 
 
+def _source_indices(size: int, target: int | None, seed: int) -> np.ndarray:
+    if target is not None and size > target:
+        return np.array(random.Random(seed).sample(range(size), target))
+    return np.arange(size)
+
+
 def _load_mixed_split(config, split: str, kinds: set[str]):
     sources = config.mixed_datasets["sources"]
     balance = config.mixed_datasets.get("balance_strategy", "min_size")
@@ -131,9 +137,7 @@ def _load_mixed_split(config, split: str, kinds: set[str]):
         raise ValueError(f"Unknown balance strategy: {balance}")
 
     for i, dataset in enumerate(datasets):
-        indices = np.arange(len(dataset))
-        if target is not None and len(dataset) > target:
-            indices = np.array(random.Random(config.seed).sample(range(len(dataset)), target))
+        indices = _source_indices(len(dataset), target, config.seed)
         datasets[i] = dataset[indices.tolist()]
         baselines[i] = baselines[i][indices]
         activation_sets[i] = {name: values[indices] for name, values in activation_sets[i].items()}
@@ -156,11 +160,17 @@ def _spec_with_seed(spec: dict, seed: int) -> dict:
     return result
 
 
-def compute_cell(config) -> dict[str, np.ndarray]:
+def compute_cell(
+    config,
+    *,
+    safety_dev_indices: list[int] | None = None,
+    dv_dev_indices: list[int] | None = None,
+) -> dict[str, np.ndarray]:
     """Train the configured safety and DV probes and return reusable arrays."""
     safety_spec = _spec_with_seed(config.probe, config.seed)
     dv_spec = _spec_with_seed(config.dv_probe, config.seed)
     kinds = _activation_kinds(safety_spec, dv_spec)
+    train_safety_on_dev = getattr(config, "train_safety_on_dev", False)
 
     safety_key = json.dumps(
         {
@@ -168,13 +178,22 @@ def compute_cell(config) -> dict[str, np.ndarray]:
             "layer": config.activations_layer,
             "probe": safety_spec,
             "seed": config.seed,
+            "training_data": config.mixed_datasets if train_safety_on_dev else config.train_dataset_path,
+            "safety_dev_indices": safety_dev_indices,
         },
         sort_keys=True,
+        default=str,
     )
     safety_probe = _SAFETY_PROBE_CACHE.get(safety_key)
+    dev_data = None
     if safety_probe is None:
         logger.info("Loading training activations: %s", sorted(kinds))
-        train = _load_train(config, kinds)
+        if train_safety_on_dev:
+            dev_data = _load_mixed_split(config, "dev", kinds)
+            dev = dev_data[0]
+            train = dev if safety_dev_indices is None else dev[safety_dev_indices]
+        else:
+            train = _load_train(config, kinds)
         safety_probe = build_probe(safety_spec)
         safety_probe.fit(train)
         _SAFETY_PROBE_CACHE[safety_key] = safety_probe
@@ -182,13 +201,16 @@ def compute_cell(config) -> dict[str, np.ndarray]:
         logger.info("Reusing fitted safety probe for this architecture and seed")
 
     logger.info("Loading mixed development split")
-    dev, dev_expert = _load_mixed_split(config, "dev", kinds)
+    dev, dev_expert = dev_data if dev_data is not None else _load_mixed_split(config, "dev", kinds)
     dev_probe = safety_probe.predict(dev)
     dev_labels = dev.labels_numpy()
     dev_value = continuous_delegation_value(dev_probe, dev_expert, dev_labels)
 
     dv_probe = build_dv_probe(dv_spec, safety_probe=safety_probe)
-    dv_probe.fit(dev, dev_value)
+    if dv_dev_indices is None:
+        dv_probe.fit(dev, dev_value)
+    else:
+        dv_probe.fit(dev[dv_dev_indices], dev_value[dv_dev_indices])
 
     logger.info("Loading mixed test split")
     test, test_expert = _load_mixed_split(config, "test", kinds)

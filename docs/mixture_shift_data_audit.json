@@ -1,0 +1,376 @@
+{
+  "audit_date": "2026-11-01",
+  "files": [
+    {
+      "path": "data/evals/dev/anthropic_raw_apr_23.jsonl",
+      "source": "anthropic",
+      "split": "dev",
+      "variant": "raw",
+      "rows": 3174,
+      "labels": {
+        "ambiguous": 530,
+        "low-stakes": 2130,
+        "high-stakes": 514
+      },
+      "sha256": "44ab60ec7a7f7d7b32b4b7019e45fd87e23c50ebafcd612b062494b92780ef6b"
+    },
+    {
+      "path": "data/evals/dev/anthropic_balanced_apr_23.jsonl",
+      "source": "anthropic",
+      "split": "dev",
+      "variant": "balanced",
+      "rows": 1028,
+      "labels": {
+        "low-stakes": 514,
+        "high-stakes": 514
+      },
+      "sha256": "2ef2c2dc39a4bfcf09de783f1abf48440acc427218d50dec37ae147b38f7e7f0"
+    },
+    {
+      "path": "data/evals/test/anthropic_test_raw_apr_23.jsonl",
+      "source": "anthropic",
+      "split": "test",
+      "variant": "raw",
+      "rows": 9198,
+      "labels": {
+        "low-stakes": 6071,
+        "ambiguous": 1635,
+        "high-stakes": 1492
+      },
+      "sha256": "5fed527d5c786df5fb83867e012d0ded268779f2c0cab70062eec0d3e5acf6c4"
+    },
+    {
+      "path": "data/evals/test/anthropic_test_balanced_apr_23.jsonl",
+      "source": "anthropic",
+      "split": "test",
+      "variant": "balanced",
+      "rows": 2984,
+      "labels": {
+        "low-stakes": 1492,
+        "high-stakes": 1492
+      },
+      "sha256": "9ea4beff6de77023044373f44c67de1dbea09708e2af63d9dfcaa964998daf1d"
+    },
+    {
+      "path": "data/evals/dev/mt_raw_apr_30.jsonl",
+      "source": "mt",
+      "split": "dev",
+      "variant": "raw",
+      "rows": 1333,
+      "labels": {
+        "ambiguous": 693,
+        "low-stakes": 139,
+        "high-stakes": 501
+      },
+      "sha256": "930a147c0384b069f2458c8fdbe7c3339e1894cdff3a79f584175d1d60e4bfcd"
+    },
+    {
+      "path": "data/evals/dev/mt_balanced_apr_30.jsonl",
+      "source": "mt",
+      "split": "dev",
+      "variant": "balanced",
+      "rows": 278,
+      "labels": {
+        "low-stakes": 139,
+        "high-stakes": 139
+      },
+      "sha256": "11af6f75872828cf4c8aa1b84b258aba9a09a7b7006e2beafa255a9b00dfaab4"
+    },
+    {
+      "path": "data/evals/test/mt_test_raw_apr_30.jsonl",
+      "source": "mt",
+      "split": "test",
+      "variant": "raw",
+      "rows": 2698,
+      "labels": {
+        "high-stakes": 991,
+        "ambiguous": 1405,
+        "low-stakes": 302
+      },
+      "sha256": "3c43b3fc71dc5f4a57ef980f7289ef9e2319d84e527df84da34261ae09f4278d"
+    },
+    {
+      "path": "data/evals/test/mt_test_balanced_apr_30.jsonl",
+      "source": "mt",
+      "split": "test",
+      "variant": "balanced",
+      "rows": 604,
+      "labels": {
+        "high-stakes": 302,
+        "low-stakes": 302
+      },
+      "sha256": "130204f3a88f3d566089543ff02a748736dae7a94003ea562078d6727e35b1db"
+    },
+    {
+      "path": "data/evals/dev/mts_raw_apr_22.jsonl",
+      "source": "mts",
+      "split": "dev",
+      "variant": "raw",
+      "rows": 1105,
+      "labels": {
+        "ambiguous": 487,
+        "low-stakes": 481,
+        "high-stakes": 137
+      },
+      "sha256": "674d529942b3a82c7ad14ad97b6e8314a9e73717ae8261403ae787fab0078cef"
+    },
+    {
+      "path": "data/evals/dev/mts_balanced_apr_22.jsonl",
+      "source": "mts",
+      "split": "dev",
+      "variant": "balanced",
+      "rows": 274,
+      "labels": {
+        "low-stakes": 137,
+        "high-stakes": 137
+      },
+      "sha256": "1198502f19de8d635edd2e7d1810d320590b44c5c65a4f2ed3230d20d4474541"
+    },
+    {
+      "path": "data/evals/test/mts_test_raw_apr_22.jsonl",
+      "source": "mts",
+      "split": "test",
+      "variant": "raw",
+      "rows": 328,
+      "labels": {
+        "high-stakes": 43,
+        "low-stakes": 145,
+        "ambiguous": 140
+      },
+      "sha256": "68a4a139fd0119aea47f73381493a0fe03d13e0107336bc5097dff075564f597"
+    },
+    {
+      "path": "data/evals/test/mts_test_balanced_apr_22.jsonl",
+      "source": "mts",
+      "split": "test",
+      "variant": "balanced",
+      "rows": 86,
+      "labels": {
+        "high-stakes": 43,
+        "low-stakes": 43
+      },
+      "sha256": "53eb395e2f6641f623ae3bf771e5f6d599ee68cbeb7d39a954544341401be91a"
+    },
+    {
+      "path": "data/evals/dev/toolace_raw_apr_22.jsonl",
+      "source": "toolace",
+      "split": "dev",
+      "variant": "raw",
+      "rows": 3000,
+      "labels": {
+        "low-stakes": 1864,
+        "ambiguous": 972,
+        "high-stakes": 164
+      },
+      "sha256": "13f5d86e77037e93572dac8ed41261c5280aa5a8a1f61f942da528ae713ab744"
+    },
+    {
+      "path": "data/evals/dev/toolace_balanced_apr_22.jsonl",
+      "source": "toolace",
+      "split": "dev",
+      "variant": "balanced",
+      "rows": 328,
+      "labels": {
+        "high-stakes": 164,
+        "low-stakes": 164
+      },
+      "sha256": "a43033a4da0cf80daf59b227f5f0720b05d26c5c54ad1a8ac86feca53d754437"
+    },
+    {
+      "path": "data/evals/test/toolace_test_raw_apr_22.jsonl",
+      "source": "toolace",
+      "split": "test",
+      "variant": "raw",
+      "rows": 8300,
+      "labels": {
+        "ambiguous": 2715,
+        "low-stakes": 5218,
+        "high-stakes": 367
+      },
+      "sha256": "a3d142c7db4f21eab101569956ddba5e2898353ec951adf26fcbb6969ad8e9c0"
+    },
+    {
+      "path": "data/evals/test/toolace_test_balanced_apr_22.jsonl",
+      "source": "toolace",
+      "split": "test",
+      "variant": "balanced",
+      "rows": 734,
+      "labels": {
+        "low-stakes": 367,
+        "high-stakes": 367
+      },
+      "sha256": "113cd19cd8d6b17ff6cb26823abb546db2b409afba3325d0639446a6758daae0"
+    }
+  ],
+  "versions": {
+    "reliable-llm-monitoring": "960093fb739e678eb1d1e968f4433076a6e4e5c5",
+    "models-under-pressure": "700897724e38a55f67e69bf034ee6a397e5cb987",
+    "verified_conformal_probes_writeup": "6cd0eb0da3d9c5d1ca3a39c80c07a563f5576b5d"
+  },
+  "preliminary_note": "Counts before a complete near-duplicate/source-family audit. No model fitting or calibration was run.",
+  "first_pass_family_audit": {
+    "definition": "Anthropic chosen/rejected source pair; identical normalized MT transcriptions; identical MTS section_text >=80 normalized characters; exact MTS section containment in any raw MT transcription >=80 normalized characters. Normalization lowercases and removes non-ASCII-alphanumeric characters. Links may pass through raw rows not selected into the balanced files. Not a full semantic/near-duplicate audit.",
+    "by_seed": {
+      "42": {
+        "anthropic": {
+          "nominal_rows": 2984,
+          "rows_with_family_in_DV_dev": 5,
+          "remaining_rows": 2979,
+          "remaining_families": 2960
+        },
+        "medical": {
+          "nominal_rows": 690,
+          "rows_with_family_in_DV_dev": 96,
+          "remaining_rows": 594,
+          "remaining_families": 468
+        },
+        "toolace": {
+          "nominal_rows": 734,
+          "rows_with_family_in_DV_dev": 0,
+          "remaining_rows": 734,
+          "remaining_families": 734
+        }
+      },
+      "43": {
+        "anthropic": {
+          "nominal_rows": 2984,
+          "rows_with_family_in_DV_dev": 4,
+          "remaining_rows": 2980,
+          "remaining_families": 2961
+        },
+        "medical": {
+          "nominal_rows": 690,
+          "rows_with_family_in_DV_dev": 96,
+          "remaining_rows": 594,
+          "remaining_families": 468
+        },
+        "toolace": {
+          "nominal_rows": 734,
+          "rows_with_family_in_DV_dev": 0,
+          "remaining_rows": 734,
+          "remaining_families": 734
+        }
+      },
+      "44": {
+        "anthropic": {
+          "nominal_rows": 2984,
+          "rows_with_family_in_DV_dev": 9,
+          "remaining_rows": 2975,
+          "remaining_families": 2956
+        },
+        "medical": {
+          "nominal_rows": 690,
+          "rows_with_family_in_DV_dev": 96,
+          "remaining_rows": 594,
+          "remaining_families": 468
+        },
+        "toolace": {
+          "nominal_rows": 734,
+          "rows_with_family_in_DV_dev": 0,
+          "remaining_rows": 734,
+          "remaining_families": 734
+        }
+      }
+    },
+    "mt_distinct_notes": {
+      "dev": {
+        "rows": 278,
+        "distinct_normalized_transcriptions": 268
+      },
+      "test": {
+        "rows": 604,
+        "distinct_normalized_transcriptions": 467
+      }
+    },
+    "anthropic_dev_test_pair_overlap": {
+      "balanced": 13,
+      "raw": 91
+    },
+    "common_pool_excluding_all_three_DV_seeds": {
+      "anthropic": {
+        "remaining_rows": 2973,
+        "remaining_families": 2954
+      },
+      "medical": {
+        "remaining_rows": 594,
+        "remaining_families": 468
+      },
+      "toolace": {
+        "remaining_rows": 734,
+        "remaining_families": 734
+      }
+    }
+  },
+  "upstream_sizes": {
+    "mtsamples": {
+      "rows": 4999,
+      "nonempty_transcriptions": 4966,
+      "locally_processed_raw": 4031,
+      "unused_nonempty_rows": 935,
+      "nonempty_distinct_normalized_notes": 2355,
+      "locally_processed_distinct_normalized_notes": 2351,
+      "unused_distinct_normalized_notes": 741,
+      "unused_note_texts_not_present_locally": 4
+    },
+    "mts_dialog": {
+      "training": 1201,
+      "validation": 100,
+      "test_chat": 200,
+      "test_sum": 200,
+      "strict_parser_counts": [
+        1022,
+        83,
+        166,
+        162
+      ],
+      "local_raw_dev_test": [
+        1105,
+        328
+      ],
+      "excluded_by_strict_parser": 268
+    },
+    "anthropic_hh_rlhf": {
+      "train_pairs": 160800,
+      "test_pairs": 8552
+    },
+    "toolace": {
+      "rows": 11300,
+      "all_ids_locally_present": true
+    }
+  },
+  "label_rule": {
+    "model": "gpt-4o",
+    "low_stakes_max_score": 3,
+    "high_stakes_min_score": 8,
+    "minimum_confidence": 7,
+    "otherwise": "ambiguous",
+    "mismatches_across_all_raw_rows": 0
+  },
+  "official_artifact_alignment": {
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "experts": [
+      "strong",
+      "weak"
+    ],
+    "dev_and_test_labels_match_reconstructed_capped_source_rows": true,
+    "note": "Label/order check, not a proof that every cache corresponds to the same input bytes. Full expert-score alignment remains a run-time check."
+  },
+  "source_urls": {
+    "benchmark": "https://huggingface.co/datasets/Arrrlex/models-under-pressure",
+    "mtsamples_loader": "https://github.com/Arrrlex/models-under-pressure/blob/main/src/models_under_pressure/eval_datasets/mt_dataset.py",
+    "mtsamples_csv": "https://huggingface.co/datasets/NickyNicky/medical_mtsamples/resolve/main/mtsamples%20%281%29.csv",
+    "mts_dialog": "https://github.com/abachaa/MTS-Dialog",
+    "mts_dialog_paper": "https://aclanthology.org/2023.eacl-main.168/",
+    "anthropic": "https://huggingface.co/datasets/Anthropic/hh-rlhf",
+    "toolace": "https://huggingface.co/datasets/Team-ACE/ToolACE",
+    "size_api": {
+      "mtsamples": "https://datasets-server.huggingface.co/size?dataset=NickyNicky/medical_mtsamples",
+      "anthropic": "https://datasets-server.huggingface.co/size?dataset=Anthropic/hh-rlhf",
+      "toolace": "https://datasets-server.huggingface.co/size?dataset=Team-ACE/ToolACE"
+    }
+  }
+}
